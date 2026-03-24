@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Warehouse Admin — Stock Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root {
+    --bg: #f7f6f0;
+    --surface: #ffffff;
+    --border: #e8e6dd;
+    --border-dark: #d0cec4;
+    --text: #1a1a16;
+    --muted: #7a7a70;
+    --accent: #1a1a16;
+    --green: #2d7a3a;
+    --green-bg: #e8f5eb;
+    --amber: #8a5a00;
+    --amber-bg: #fdf3dc;
+    --red: #8a1a1a;
+    --red-bg: #fdeaea;
+    --blue: #1a3a6a;
+    --blue-bg: #e8edf8;
+    --radius: 10px;
+    --font: 'DM Sans', sans-serif;
+    --mono: 'DM Mono', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--font); min-height: 100vh; }
+
+  .topbar {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0 28px;
+    height: 56px;
+    display: flex; align-items: center; justify-content: space-between;
+    position: sticky; top: 0; z-index: 100;
+  }
+  .topbar-left { display: flex; align-items: center; gap: 16px; }
+  .brand { font-family: var(--mono); font-size: 13px; font-weight: 500; letter-spacing: 0.04em; }
+  .live-dot {
+    width: 7px; height: 7px; border-radius: 50%; background: var(--green);
+    animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+  .live-label { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+  .topbar-right { display: flex; align-items: center; gap: 12px; }
+  .last-update { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+  .nav-link {
+    padding: 7px 14px; border-radius: 8px;
+    font-size: 13px; font-weight: 500;
+    text-decoration: none; color: var(--text);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    cursor: pointer;
+    transition: background 0.1s;
+  }
+  .nav-link:hover { background: var(--bg); }
+  .nav-link.primary { background: var(--text); color: var(--surface); border-color: var(--text); }
+
+  .page { max-width: 1200px; margin: 0 auto; padding: 28px; }
+
+  /* Metrics */
+  .metrics { display: grid; grid-template-columns: repeat(4,1fr); gap: 12px; margin-bottom: 24px; }
+  .metric {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 18px 20px;
+  }
+  .metric-label { font-size: 11px; font-weight: 500; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); font-family: var(--mono); margin-bottom: 8px; }
+  .metric-val { font-size: 32px; font-weight: 600; letter-spacing: -0.02em; line-height: 1; }
+  .metric-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .metric-val.green { color: var(--green); }
+  .metric-val.amber { color: var(--amber); }
+  .metric-val.red   { color: var(--red); }
+
+  /* Layout */
+  .layout { display: grid; grid-template-columns: 1fr 340px; gap: 16px; align-items: start; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); overflow: hidden;
+  }
+  .card-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap;
+  }
+  .card-title { font-size: 14px; font-weight: 600; }
+
+  /* Filters */
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; }
+  .filter-input, .filter-select {
+    height: 32px; padding: 0 10px;
+    border: 1px solid var(--border); border-radius: 8px;
+    font-family: var(--font); font-size: 13px;
+    background: var(--bg); color: var(--text);
+    outline: none;
+  }
+  .filter-input:focus, .filter-select:focus { border-color: var(--border-dark); }
+  .filter-input { min-width: 180px; }
+
+  /* Table */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th {
+    text-align: left; padding: 10px 16px;
+    font-size: 11px; font-weight: 500; letter-spacing: 0.06em;
+    text-transform: uppercase; color: var(--muted); font-family: var(--mono);
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  td { padding: 11px 16px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: var(--bg); }
+  .mat-name { font-weight: 500; font-size: 13px; }
+  .mat-cat { font-size: 11px; color: var(--muted); margin-top: 2px; font-family: var(--mono); }
+
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 11px; font-weight: 500; padding: 3px 8px;
+    border-radius: 6px; font-family: var(--mono); white-space: nowrap;
+  }
+  .badge.ok     { background: var(--green-bg); color: var(--green); }
+  .badge.low    { background: var(--amber-bg); color: var(--amber); }
+  .badge.crit   { background: var(--red-bg);   color: var(--red);   }
+
+  .bar-wrap { width: 72px; height: 5px; background: var(--border); border-radius: 3px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 3px; transition: width 0.4s; }
+
+  .qty-edit { display: flex; align-items: center; gap: 6px; }
+  .qty-val { font-family: var(--mono); font-size: 13px; min-width: 40px; }
+  .edit-btn {
+    width: 24px; height: 24px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--bg);
+    color: var(--muted); font-size: 14px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: all 0.1s; line-height: 1;
+  }
+  .edit-btn:hover { border-color: var(--border-dark); color: var(--text); background: var(--surface); }
+
+  .cost { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+
+  /* Right column */
+  .alerts-list, .log-list { padding: 0; }
+  .alert-item {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: flex-start; gap: 10px;
+  }
+  .alert-item:last-child { border-bottom: none; }
+  .alert-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 4px; flex-shrink: 0; }
+  .alert-dot.crit { background: var(--red); }
+  .alert-dot.low  { background: var(--amber); }
+  .alert-name { font-size: 13px; font-weight: 500; }
+  .alert-sub  { font-size: 11px; color: var(--muted); font-family: var(--mono); margin-top: 2px; }
+
+  .log-item {
+    padding: 11px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: flex-start;
+  }
+  .log-item:last-child { border-bottom: none; }
+  .log-mat { font-size: 13px; font-weight: 500; }
+  .log-meta { font-size: 11px; color: var(--muted); font-family: var(--mono); margin-top: 2px; }
+  .log-qty { font-family: var(--mono); font-size: 13px; font-weight: 500; white-space: nowrap; }
+  .log-qty.out { color: #cc4400; }
+  .log-qty.in  { color: var(--green); }
+
+  .tag { display: inline-block; font-size: 10px; padding: 2px 6px; border-radius: 5px; font-family: var(--mono); font-weight: 500; }
+  .tag.out { background: #fdeee6; color: #cc4400; }
+  .tag.in  { background: var(--green-bg); color: var(--green); }
+
+  .empty-state { text-align: center; padding: 32px; color: var(--muted); font-size: 13px; }
+
+  /* Add material modal */
+  .modal-overlay {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0,0,0,0.35); z-index: 200;
+    align-items: center; justify-content: center;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal {
+    background: var(--surface); border-radius: 14px;
+    padding: 28px; width: 480px; max-width: 95vw;
+    border: 1px solid var(--border);
+  }
+  .modal h2 { font-size: 18px; font-weight: 600; margin-bottom: 20px; }
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .form-group { display: flex; flex-direction: column; gap: 6px; }
+  .form-group.full { grid-column: 1/-1; }
+  .form-label { font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-family: var(--mono); }
+  .form-input {
+    padding: 9px 12px; border: 1px solid var(--border); border-radius: 8px;
+    font-family: var(--font); font-size: 14px; color: var(--text); background: var(--bg);
+    outline: none;
+  }
+  .form-input:focus { border-color: var(--border-dark); }
+  .modal-btns { display: flex; gap: 8px; margin-top: 20px; justify-content: flex-end; }
+  .btn { padding: 9px 18px; border-radius: 8px; font-family: var(--font); font-size: 13px; font-weight: 500; cursor: pointer; transition: all 0.1s; }
+  .btn-ghost { background: none; border: 1px solid var(--border); color: var(--muted); }
+  .btn-ghost:hover { border-color: var(--border-dark); color: var(--text); }
+  .btn-solid { background: var(--text); color: var(--surface); border: 1px solid var(--text); }
+  .btn-solid:hover { opacity: 0.85; }
+
+  .toast {
+    position: fixed; bottom: 24px; right: 24px;
+    padding: 11px 20px; border-radius: 10px;
+    font-size: 13px; font-weight: 500;
+    opacity: 0; transition: all 0.25s; pointer-events: none;
+    transform: translateY(8px);
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast.success { background: #1a2e1a; color: #90e8a0; }
+  .toast.error   { background: #2e1a1a; color: #e89090; }
+
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; }
+    .metrics { grid-template-columns: repeat(2,1fr); }
+  }
+  @media (max-width: 600px) {
+    .page { padding: 16px; }
+    .topbar { padding: 0 16px; }
+    .metrics { grid-template-columns: repeat(2,1fr); gap: 8px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-left">
+    <span class="brand">WAREHOUSE / ADMIN</span>
+    <div class="live-dot"></div>
+    <span class="live-label">LIVE</span>
+  </div>
+  <div class="topbar-right">
+    <span class="last-update" id="last-update">Loading...</span>
+    <a class="nav-link" href="log.html" target="_blank">Tech entry form ↗</a>
+    <button class="nav-link primary" onclick="openModal()">+ Add material</button>
+  </div>
+</div>
+
+<div class="page">
+  <div class="metrics" id="metrics">
+    <div class="metric"><div class="metric-label">Total materials</div><div class="metric-val" id="m-total">—</div></div>
+    <div class="metric"><div class="metric-label">OK stock</div><div class="metric-val green" id="m-ok">—</div></div>
+    <div class="metric"><div class="metric-label">Low stock</div><div class="metric-val amber" id="m-low">—</div></div>
+    <div class="metric"><div class="metric-label">Critical / zero</div><div class="metric-val red" id="m-crit">—</div></div>
+  </div>
+
+  <div class="layout">
+    <div>
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Stock levels</span>
+          <div class="filters">
+            <input class="filter-input" type="text" id="search" placeholder="Search materials..." oninput="renderTable()">
+            <select class="filter-select" id="f-cat" onchange="renderTable()">
+              <option value="">All categories</option>
+            </select>
+            <select class="filter-select" id="f-status" onchange="renderTable()">
+              <option value="">All statuses</option>
+              <option value="ok">OK</option>
+              <option value="low">Low</option>
+              <option value="crit">Critical</option>
+            </select>
+          </div>
+        </div>
+        <div style="overflow-x:auto">
+          <table>
+            <thead><tr>
+              <th>Material</th>
+              <th>In stock</th>
+              <th>Cost</th>
+              <th>Reorder at</th>
+              <th>Level</th>
+              <th>Status</th>
+              <th></th>
+            </tr></thead>
+            <tbody id="stock-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:16px">
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Stock alerts</span>
+          <span id="alert-count" style="font-size:12px;color:var(--muted);font-family:var(--mono)"></span>
+        </div>
+        <div class="alerts-list" id="alerts-list">
+          <div class="empty-state">All stock levels OK</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Live activity</span>
+        </div>
+        <div class="log-list" id="log-list">
+          <div class="empty-state">No movements yet</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Add Material Modal -->
+<div class="modal-overlay" id="modal-overlay" onclick="if(event.target===this)closeModal()">
+  <div class="modal">
+    <h2>Add new material</h2>
+    <div class="form-grid">
+      <div class="form-group full">
+        <label class="form-label">Material name</label>
+        <input class="form-input" id="new-name" placeholder="e.g. 25mm Copper Pipe">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Category</label>
+        <input class="form-input" id="new-cat" placeholder="e.g. Lighting">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Unit</label>
+        <input class="form-input" id="new-unit" value="pcs">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Initial stock</label>
+        <input class="form-input" id="new-qty" type="number" value="0" min="0">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Reorder point</label>
+        <input class="form-input" id="new-reorder" type="number" value="5" min="0">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Unit cost ($)</label>
+        <input class="form-input" id="new-cost" type="number" value="0" step="0.01" min="0">
+      </div>
+      <div class="form-group full">
+        <label class="form-label">Supplier</label>
+        <input class="form-input" id="new-supplier" placeholder="Supplier name (optional)">
+      </div>
+    </div>
+    <div class="modal-btns">
+      <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-solid" onclick="addMaterial()">Add material</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ── SUPABASE CONFIG ─────────────────────────────────────────────
+const SUPABASE_URL = 'https://yrpbacrkjcpgrcmdbjpb.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlycGJhY3JramNwZ3JjbWRianBiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQzMjQ1MTIsImV4cCI6MjA4OTkwMDUxMn0.MtmdlYxrV3PdngBnvpFPIKhuc5DSpD6bJ4bkWiIr_cI';
+// ────────────────────────────────────────────────────────────────
+
+const { createClient } = supabase;
+const db = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+let materials = [];
+let movements = [];
+
+function status(m) {
+  if (m.qty === 0) return 'crit';
+  if (m.qty < m.reorder_point) return m.qty < m.reorder_point / 2 ? 'crit' : 'low';
+  return 'ok';
+}
+function statusLabel(s) { return s === 'ok' ? 'OK' : s === 'low' ? 'Low' : 'Critical'; }
+function barColor(s) { return s === 'ok' ? '#2d7a3a' : s === 'low' ? '#b87800' : '#cc2222'; }
+function pct(m) { return Math.min(100, m.reorder_point > 0 ? Math.round(m.qty / (m.reorder_point * 2) * 100) : m.qty > 0 ? 100 : 0); }
+
+async function loadAll() {
+  const [{ data: mats }, { data: movs }] = await Promise.all([
+    db.from('materials').select('*').order('category').order('name'),
+    db.from('movements').select('*').order('created_at', { ascending: false }).limit(30)
+  ]);
+  materials = mats || [];
+  movements = movs || [];
+  renderAll();
+  updateTimestamp();
+}
+
+function renderAll() {
+  renderMetrics();
+  renderTable();
+  renderAlerts();
+  renderLog();
+  populateCatFilter();
+}
+
+function renderMetrics() {
+  document.getElementById('m-total').textContent = materials.length;
+  document.getElementById('m-ok').textContent   = materials.filter(m => status(m) === 'ok').length;
+  document.getElementById('m-low').textContent  = materials.filter(m => status(m) === 'low').length;
+  document.getElementById('m-crit').textContent = materials.filter(m => status(m) === 'crit').length;
+}
+
+function renderTable() {
+  const q   = (document.getElementById('search').value || '').toLowerCase();
+  const cat = document.getElementById('f-cat').value;
+  const st  = document.getElementById('f-status').value;
+  const rows = materials.filter(m => {
+    if (q && !m.name.toLowerCase().includes(q) && !m.category.toLowerCase().includes(q)) return false;
+    if (cat && m.category !== cat) return false;
+    if (st && status(m) !== st) return false;
+    return true;
+  });
+  const tbody = document.getElementById('stock-tbody');
+  tbody.innerHTML = rows.length ? rows.map(m => {
+    const s = status(m); const p = pct(m);
+    return `<tr>
+      <td><div class="mat-name">${m.name}</div><div class="mat-cat">${m.category}</div></td>
+      <td>
+        <div class="qty-edit">
+          <button class="edit-btn" onclick="adjustStock(${m.id},-1)">−</button>
+          <span class="qty-val">${m.qty} ${m.unit}</span>
+          <button class="edit-btn" onclick="adjustStock(${m.id},1)">+</button>
+        </div>
+      </td>
+      <td><span class="cost">${m.cost > 0 ? '$'+Number(m.cost).toFixed(2) : '—'}</span></td>
+      <td style="font-size:12px;color:var(--muted);font-family:var(--mono)">${m.reorder_point}</td>
+      <td><div class="bar-wrap"><div class="bar-fill" style="width:${p}%;background:${barColor(s)}"></div></div></td>
+      <td><span class="badge ${s}">${statusLabel(s)}</span></td>
+      <td><button class="edit-btn" onclick="deleteMat(${m.id})" title="Remove" style="color:var(--red)">×</button></td>
+    </tr>`;
+  }).join('') : `<tr><td colspan="7" class="empty-state">No materials match</td></tr>`;
+}
+
+function renderAlerts() {
+  const alerts = materials.filter(m => status(m) !== 'ok');
+  const ac = document.getElementById('alert-count');
+  ac.textContent = alerts.length ? `${alerts.length} item${alerts.length>1?'s':''}` : '';
+  document.getElementById('alerts-list').innerHTML = alerts.length ?
+    alerts.map(m => {
+      const s = status(m);
+      return `<div class="alert-item">
+        <div class="alert-dot ${s}"></div>
+        <div>
+          <div class="alert-name">${m.name}</div>
+          <div class="alert-sub">${m.qty} ${m.unit} — reorder at ${m.reorder_point}${m.supplier ? ' · ' + m.supplier : ''}</div>
+        </div>
+      </div>`;
+    }).join('') : '<div class="empty-state">All stock levels OK</div>';
+}
+
+function renderLog() {
+  document.getElementById('log-list').innerHTML = movements.length ?
+    movements.slice(0,15).map(l => {
+      const t = new Date(l.created_at);
+      const timeStr = t.toLocaleDateString('en-AU',{day:'2-digit',month:'short'}) + ' ' +
+                      t.toLocaleTimeString('en-AU',{hour:'2-digit',minute:'2-digit'});
+      return `<div class="log-item">
+        <div>
+          <div style="display:flex;align-items:center;gap:6px">
+            <span class="tag ${l.type}">${l.type === 'in' ? 'IN' : 'OUT'}</span>
+            <span class="log-mat">${l.material_name}</span>
+          </div>
+          <div class="log-meta">${l.tech_name} · ${timeStr}${l.notes ? ' · ' + l.notes : ''}</div>
+        </div>
+        <div class="log-qty ${l.type}">${l.type === 'out' ? '−' : '+'}${l.quantity}</div>
+      </div>`;
+    }).join('') : '<div class="empty-state">No movements yet</div>';
+}
+
+function populateCatFilter() {
+  const sel = document.getElementById('f-cat');
+  const cur = sel.value;
+  while (sel.options.length > 1) sel.remove(1);
+  [...new Set(materials.map(m => m.category))].sort().forEach(c => sel.add(new Option(c, c)));
+  if (cur) sel.value = cur;
+}
+
+async function adjustStock(id, delta) {
+  const mat = materials.find(m => m.id === id);
+  if (!mat) return;
+  const newQty = Math.max(0, mat.qty + delta);
+  const { error } = await db.from('materials').update({ qty: newQty }).eq('id', id);
+  if (error) { showToast('Update failed', 'error'); return; }
+  mat.qty = newQty;
+  renderAll();
+  showToast(`${mat.name} updated`, 'success');
+}
+
+async function deleteMat(id) {
+  if (!confirm('Remove this material from stock tracking?')) return;
+  const { error } = await db.from('materials').delete().eq('id', id);
+  if (error) { showToast('Delete failed', 'error'); return; }
+  materials = materials.filter(m => m.id !== id);
+  renderAll();
+  showToast('Material removed', 'success');
+}
+
+async function addMaterial() {
+  const name     = document.getElementById('new-name').value.trim();
+  const category = document.getElementById('new-cat').value.trim();
+  const unit     = document.getElementById('new-unit').value.trim() || 'pcs';
+  const qty      = parseInt(document.getElementById('new-qty').value) || 0;
+  const reorder_point = parseInt(document.getElementById('new-reorder').value) || 5;
+  const cost     = parseFloat(document.getElementById('new-cost').value) || 0;
+  const supplier = document.getElementById('new-supplier').value.trim() || null;
+  if (!name || !category) { showToast('Enter name and category', 'error'); return; }
+  const { data, error } = await db.from('materials').insert({ name, category, unit, qty, reorder_point, cost, supplier }).select().single();
+  if (error) { showToast('Failed to add material', 'error'); return; }
+  materials.push(data);
+  renderAll();
+  closeModal();
+  showToast('Material added', 'success');
+}
+
+function openModal()  { document.getElementById('modal-overlay').classList.add('open'); }
+function closeModal() {
+  document.getElementById('modal-overlay').classList.remove('open');
+  ['new-name','new-cat','new-supplier'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('new-unit').value = 'pcs';
+  document.getElementById('new-qty').value = 0;
+  document.getElementById('new-reorder').value = 5;
+  document.getElementById('new-cost').value = 0;
+}
+
+function updateTimestamp() {
+  document.getElementById('last-update').textContent =
+    'Updated ' + new Date().toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+function showToast(msg, type) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.className = `toast ${type} show`;
+  setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+// Real-time subscriptions
+function subscribeRealtime() {
+  db.channel('stock-changes')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'materials' }, async () => {
+      const { data } = await db.from('materials').select('*').order('category').order('name');
+      materials = data || [];
+      renderAll(); updateTimestamp();
+    })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'movements' }, async (payload) => {
+      movements.unshift(payload.new);
+      if (movements.length > 30) movements.pop();
+      renderLog(); updateTimestamp();
+    })
+    .subscribe();
+}
+
+loadAll();
+subscribeRealtime();
+</script>
+</body>
+</html>

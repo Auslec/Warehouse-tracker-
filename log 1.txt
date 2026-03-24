@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>Stock Log — Warehouse</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root {
+    --bg: #0f0f0f;
+    --surface: #1a1a1a;
+    --border: #2a2a2a;
+    --border-active: #3a3a3a;
+    --text: #f0efe8;
+    --muted: #888880;
+    --accent: #d4f03c;
+    --accent-dark: #a8c020;
+    --danger: #ff4d4d;
+    --success: #3cf08a;
+    --radius: 12px;
+    --font: 'DM Sans', sans-serif;
+    --mono: 'DM Mono', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); }
+  body { display: flex; flex-direction: column; min-height: 100vh; }
+
+  header {
+    padding: 20px 20px 0;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .logo {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .time {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  main {
+    flex: 1;
+    padding: 24px 20px 40px;
+    max-width: 480px;
+    width: 100%;
+    margin: 0 auto;
+  }
+
+  h1 {
+    font-size: 26px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    margin-bottom: 4px;
+  }
+  .subtitle {
+    font-size: 14px;
+    color: var(--muted);
+    margin-bottom: 32px;
+  }
+
+  .type-toggle {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 24px;
+  }
+  .type-btn {
+    padding: 14px;
+    border-radius: var(--radius);
+    border: 1.5px solid var(--border);
+    background: var(--surface);
+    color: var(--muted);
+    font-family: var(--font);
+    font-size: 15px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  .type-btn .icon { font-size: 18px; }
+  .type-btn.active-out {
+    border-color: #ff6b35;
+    background: rgba(255,107,53,0.1);
+    color: #ff8c5a;
+  }
+  .type-btn.active-in {
+    border-color: var(--accent);
+    background: rgba(212,240,60,0.08);
+    color: var(--accent);
+  }
+
+  .field { margin-bottom: 16px; }
+  label {
+    display: block;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 8px;
+    font-family: var(--mono);
+  }
+  input, select {
+    width: 100%;
+    background: var(--surface);
+    border: 1.5px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 16px;
+    padding: 14px 16px;
+    outline: none;
+    transition: border-color 0.15s;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  input:focus, select:focus { border-color: var(--border-active); }
+  select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23888880' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 16px center; padding-right: 40px; }
+  select option { background: #1a1a1a; }
+
+  .qty-row {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 8px;
+    align-items: flex-end;
+  }
+  .qty-btn {
+    width: 52px; height: 52px;
+    border-radius: var(--radius);
+    border: 1.5px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 22px;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.1s;
+    user-select: none;
+  }
+  .qty-btn:active { background: var(--border); }
+
+  .submit-btn {
+    width: 100%;
+    padding: 18px;
+    border-radius: var(--radius);
+    border: none;
+    background: var(--accent);
+    color: #0f0f0f;
+    font-family: var(--font);
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    margin-top: 8px;
+    transition: all 0.15s;
+    letter-spacing: -0.01em;
+  }
+  .submit-btn:active { transform: scale(0.98); }
+  .submit-btn:disabled { background: var(--border); color: var(--muted); cursor: not-allowed; transform: none; }
+  .submit-btn.loading { background: var(--border-active); color: var(--muted); }
+
+  .toast {
+    position: fixed;
+    bottom: 30px; left: 50%; transform: translateX(-50%) translateY(20px);
+    padding: 12px 24px;
+    border-radius: 100px;
+    font-size: 14px; font-weight: 500;
+    opacity: 0;
+    transition: all 0.3s;
+    pointer-events: none;
+    white-space: nowrap;
+    z-index: 100;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .toast.success { background: var(--success); color: #0f0f0f; }
+  .toast.error { background: var(--danger); color: #fff; }
+
+  .stock-hint {
+    font-size: 12px;
+    color: var(--muted);
+    font-family: var(--mono);
+    margin-top: 6px;
+    min-height: 18px;
+  }
+  .stock-hint.warn { color: #ff8c5a; }
+
+  .recent {
+    margin-top: 36px;
+    border-top: 1px solid var(--border);
+    padding-top: 24px;
+  }
+  .recent-title {
+    font-size: 11px; font-weight: 500;
+    letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--muted); font-family: var(--mono);
+    margin-bottom: 12px;
+  }
+  .recent-item {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+  }
+  .recent-item:last-child { border-bottom: none; }
+  .recent-mat { font-weight: 500; }
+  .recent-meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .recent-qty { font-family: var(--mono); font-size: 13px; }
+  .recent-qty.out { color: #ff8c5a; }
+  .recent-qty.in  { color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <span class="logo">Warehouse / Stock</span>
+  <span class="time" id="clock"></span>
+</header>
+
+<main>
+  <h1>Log movement</h1>
+  <p class="subtitle">Select material and enter quantity</p>
+
+  <div class="type-toggle">
+    <button class="type-btn active-out" id="btn-out" onclick="setType('out')">
+      <span class="icon">↑</span> Stock out
+    </button>
+    <button class="type-btn" id="btn-in" onclick="setType('in')">
+      <span class="icon">↓</span> Stock in
+    </button>
+  </div>
+
+  <div class="field">
+    <label>Your name</label>
+    <input type="text" id="tech-name" placeholder="e.g. Sam Turner" autocomplete="name">
+  </div>
+
+  <div class="field">
+    <label>Category</label>
+    <select id="cat-select" onchange="filterMaterials()">
+      <option value="">All categories</option>
+    </select>
+  </div>
+
+  <div class="field">
+    <label>Material</label>
+    <select id="mat-select" onchange="updateHint()">
+      <option value="">Select material...</option>
+    </select>
+    <div class="stock-hint" id="stock-hint"></div>
+  </div>
+
+  <div class="field">
+    <label>Quantity</label>
+    <div class="qty-row">
+      <input type="number" id="qty" value="1" min="1" oninput="updateHint()">
+      <button class="qty-btn" onclick="adjustQty(-1)">−</button>
+      <button class="qty-btn" onclick="adjustQty(1)">+</button>
+    </div>
+  </div>
+
+  <div class="field">
+    <label>Job / Notes (optional)</label>
+    <input type="text" id="notes" placeholder="e.g. Job #1042">
+  </div>
+
+  <button class="submit-btn" id="submit-btn" onclick="submitLog()">Log movement</button>
+
+  <div class="recent" id="recent-section" style="display:none">
+    <div class="recent-title">Your recent logs</div>
+    <div id="recent-list"></div>
+  </div>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ── SUPABASE CONFIG ─────────────────────────────────────────────
+// Replace these two values after creating your Supabase project
+const SUPABASE_URL = 'https://yrpbacrkjcpgrcmdbjpb.supabase.co
+';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InlycGJhY3JramNwZ3JjbWRianBiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQzMjQ1MTIsImV4cCI6MjA4OTkwMDUxMn0.MtmdlYxrV3PdngBnvpFPIKhuc5DSpD6bJ4bkWiIr_cI';
+// ────────────────────────────────────────────────────────────────
+
+const { createClient } = supabase;
+const db = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+let moveType = 'out';
+let allMaterials = [];
+let recentLogs = [];
+let techName = localStorage.getItem('wh_tech_name') || '';
+
+if (techName) document.getElementById('tech-name').value = techName;
+document.getElementById('tech-name').addEventListener('change', e => {
+  localStorage.setItem('wh_tech_name', e.target.value.trim());
+});
+
+// Clock
+function updateClock() {
+  const now = new Date();
+  document.getElementById('clock').textContent =
+    now.toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit' });
+}
+updateClock(); setInterval(updateClock, 1000);
+
+function setType(t) {
+  moveType = t;
+  document.getElementById('btn-out').className = 'type-btn' + (t === 'out' ? ' active-out' : '');
+  document.getElementById('btn-in').className  = 'type-btn' + (t === 'in'  ? ' active-in'  : '');
+  updateHint();
+}
+
+async function loadMaterials() {
+  const { data, error } = await db.from('materials').select('*').order('category').order('name');
+  if (error) { showToast('Could not load materials', 'error'); return; }
+  allMaterials = data;
+
+  const cats = [...new Set(data.map(m => m.category))].sort();
+  const catSel = document.getElementById('cat-select');
+  cats.forEach(c => { const o = new Option(c, c); catSel.add(o); });
+
+  filterMaterials();
+}
+
+function filterMaterials() {
+  const cat = document.getElementById('cat-select').value;
+  const list = cat ? allMaterials.filter(m => m.category === cat) : allMaterials;
+  const sel = document.getElementById('mat-select');
+  sel.innerHTML = '<option value="">Select material...</option>';
+  list.forEach(m => {
+    const o = new Option(`${m.name} (${m.qty} ${m.unit})`, m.id);
+    sel.add(o);
+  });
+  updateHint();
+}
+
+function updateHint() {
+  const mid = document.getElementById('mat-select').value;
+  const qty = parseInt(document.getElementById('qty').value) || 0;
+  const hint = document.getElementById('stock-hint');
+  if (!mid) { hint.textContent = ''; hint.className = 'stock-hint'; return; }
+  const mat = allMaterials.find(m => m.id == mid);
+  if (!mat) return;
+  if (moveType === 'out') {
+    if (qty > mat.qty) {
+      hint.textContent = `Only ${mat.qty} ${mat.unit} in stock — not enough`;
+      hint.className = 'stock-hint warn';
+    } else {
+      hint.textContent = `${mat.qty} ${mat.unit} currently in stock → will be ${mat.qty - qty}`;
+      hint.className = 'stock-hint';
+    }
+  } else {
+    hint.textContent = `${mat.qty} ${mat.unit} in stock → will be ${mat.qty + qty}`;
+    hint.className = 'stock-hint';
+  }
+}
+
+function adjustQty(d) {
+  const inp = document.getElementById('qty');
+  const v = Math.max(1, (parseInt(inp.value) || 1) + d);
+  inp.value = v;
+  updateHint();
+}
+
+async function submitLog() {
+  const tech = document.getElementById('tech-name').value.trim();
+  const mid   = document.getElementById('mat-select').value;
+  const qty   = parseInt(document.getElementById('qty').value) || 0;
+  const notes = document.getElementById('notes').value.trim();
+
+  if (!tech) { showToast('Enter your name', 'error'); return; }
+  if (!mid)  { showToast('Select a material', 'error'); return; }
+  if (!qty || qty < 1) { showToast('Enter a valid quantity', 'error'); return; }
+
+  const mat = allMaterials.find(m => m.id == mid);
+  if (moveType === 'out' && qty > mat.qty) {
+    showToast(`Only ${mat.qty} ${mat.unit} available`, 'error'); return;
+  }
+
+  const btn = document.getElementById('submit-btn');
+  btn.disabled = true; btn.textContent = 'Logging...'; btn.classList.add('loading');
+
+  const newQty = moveType === 'out' ? mat.qty - qty : mat.qty + qty;
+
+  const { error: logErr } = await db.from('movements').insert({
+    material_id: mat.id,
+    material_name: mat.name,
+    category: mat.category,
+    type: moveType,
+    quantity: qty,
+    tech_name: tech,
+    notes: notes || null,
+    qty_before: mat.qty,
+    qty_after: newQty
+  });
+
+  if (logErr) { showToast('Error saving — try again', 'error'); btn.disabled = false; btn.textContent = 'Log movement'; btn.classList.remove('loading'); return; }
+
+  const { error: updErr } = await db.from('materials').update({ qty: newQty }).eq('id', mat.id);
+  if (updErr) { showToast('Saved log but stock not updated', 'error'); }
+
+  mat.qty = newQty;
+  localStorage.setItem('wh_tech_name', tech);
+
+  recentLogs.unshift({ mat: mat.name, type: moveType, qty, time: new Date().toLocaleTimeString('en-AU',{hour:'2-digit',minute:'2-digit'}) });
+  renderRecent();
+
+  showToast(moveType === 'out' ? `${qty} × ${mat.name} logged out` : `${qty} × ${mat.name} received`, 'success');
+
+  document.getElementById('mat-select').value = '';
+  document.getElementById('qty').value = 1;
+  document.getElementById('notes').value = '';
+  document.getElementById('stock-hint').textContent = '';
+  filterMaterials();
+
+  btn.disabled = false; btn.textContent = 'Log movement'; btn.classList.remove('loading');
+}
+
+function renderRecent() {
+  const sec = document.getElementById('recent-section');
+  const list = document.getElementById('recent-list');
+  if (!recentLogs.length) { sec.style.display = 'none'; return; }
+  sec.style.display = 'block';
+  list.innerHTML = recentLogs.slice(0,5).map(l => `
+    <div class="recent-item">
+      <div>
+        <div class="recent-mat">${l.mat}</div>
+        <div class="recent-meta">${l.time}</div>
+      </div>
+      <div class="recent-qty ${l.type}">${l.type === 'out' ? '−' : '+'}${l.qty}</div>
+    </div>`).join('');
+}
+
+function showToast(msg, type) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.className = `toast ${type} show`;
+  setTimeout(() => t.classList.remove('show'), 2800);
+}
+
+loadMaterials();
+</script>
+</body>
+</html>
